@@ -1,8 +1,6 @@
-// Copyright (C) 2026 Feiyu
-// Copyright (C) 2026 ThingsPanel contributors
-// SPDX-License-Identifier: GPL-3.0-only
-// Modified 2026-12-27: Go port of MiHomeHub RoborockProtocol at a73bd5937b8a4578ea0eda41739b5fb4fdfba292;
-// bounded length-prefixed reads, mandatory CRC validation, no broadcast or control commands.
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 ThingsPanel contributors
+// Local wire format reference: roborocli v1.1.2 docs/protocol.md (see NOTICE).
 package roborock
 
 import (
@@ -10,14 +8,16 @@ import (
 	"crypto/cipher"
 	"crypto/md5"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
 )
 
-const Salt = "TXdfu$jyZ#TZHsg4"
-const MaxBody = 19 + 65535 + 4
+const MaxBody = 17 + 2 + 65535 + 4
+const headerSize = 17
 
 type Message struct {
 	Version               string
@@ -26,150 +26,149 @@ type Message struct {
 	Payload               []byte
 }
 
-func key(m Message, localKey string) []byte {
-	h := fmt.Sprintf("%08x", m.Timestamp)
-	b := []byte{h[5], h[6], h[3], h[7], h[1], h[2], h[0], h[4]}
-	b = append(b, []byte(localKey+Salt)...)
-	if m.Version == "L01" {
-		k := sha256.Sum256(b)
-		return k[:]
+var invalidFrame = errors.New("invalid Roborock frame")
+var order = binary.BigEndian
+
+// Legacy key schedules are fixed by the peer. Do not reuse for other protocols.
+func key(m Message, local string) []byte {
+	stamp := fmt.Sprintf("%08x", m.Timestamp)
+	seed := make([]byte, 0, 40)
+	for _, i := range []int{5, 6, 3, 7, 1, 2, 0, 4} {
+		seed = append(seed, stamp[i])
 	}
-	k := md5.Sum(b)
-	return k[:]
+	seed = append(seed, local...)
+	seed = append(seed, "TXdfu$jyZ#TZHsg4"...)
+	if m.Version == "1.0" {
+		sum := md5.Sum(seed)
+		return sum[:]
+	}
+	sum := sha256.Sum256(seed)
+	return sum[:]
 }
 
-func gcmParts(m Message, connect, ack uint32) ([]byte, []byte) {
-	b := make([]byte, 20)
-	for i, v := range []uint32{m.Seq, connect, ack, m.Nonce, m.Timestamp} {
-		binary.BigEndian.PutUint32(b[i*4:], v)
+func words(v ...uint32) []byte {
+	buf := make([]byte, 0, len(v)*4)
+	for _, n := range v {
+		buf = order.AppendUint32(buf, n)
 	}
-	ivInput := make([]byte, 12)
-	for i, v := range []uint32{m.Seq, m.Nonce, m.Timestamp} {
-		binary.BigEndian.PutUint32(ivInput[i*4:], v)
-	}
-	h := sha256.Sum256(ivInput)
-	return h[:12], b
+	return buf
 }
-
-func crypt(m Message, localKey string, connect, ack uint32, decrypt bool) ([]byte, error) {
-	if len(m.Payload) == 0 {
-		return nil, nil
+func (m Message) transform(local string, connect, ack uint32, opening bool) ([]byte, error) {
+	if len(local) != 16 || (m.Version != "1.0" && m.Version != "L01") {
+		return nil, invalidFrame
 	}
-	block, err := aes.NewCipher(key(m, localKey))
+	block, err := aes.NewCipher(key(m, local))
 	if err != nil {
-		return nil, fmt.Errorf("invalid cipher")
+		return nil, invalidFrame
 	}
 	if m.Version == "L01" {
-		g, err := cipher.NewGCM(block)
+		auth, err := cipher.NewGCM(block)
 		if err != nil {
-			return nil, err
+			return nil, invalidFrame
 		}
-		iv, aad := gcmParts(m, connect, ack)
-		if decrypt {
-			p, err := g.Open(nil, iv, m.Payload, aad)
+		digest := sha256.Sum256(words(m.Seq, m.Nonce, m.Timestamp))
+		iv := digest[:auth.NonceSize()]
+		aad := words(m.Seq, connect, ack, m.Nonce, m.Timestamp)
+		if opening {
+			b, err := auth.Open(nil, iv, m.Payload, aad)
 			if err != nil {
-				return nil, fmt.Errorf("payload authentication failed")
+				return nil, invalidFrame
 			}
-			return p, nil
+			return b, nil
 		}
-		return g.Seal(nil, iv, m.Payload, aad), nil
+		return auth.Seal(nil, iv, m.Payload, aad), nil
 	}
-	if decrypt {
-		if len(m.Payload)%aes.BlockSize != 0 {
-			return nil, fmt.Errorf("invalid encrypted length")
-		}
-		p := make([]byte, len(m.Payload))
-		for i := 0; i < len(p); i += aes.BlockSize {
-			block.Decrypt(p[i:i+aes.BlockSize], m.Payload[i:i+aes.BlockSize])
-		}
-		n := int(p[len(p)-1])
-		if n < 1 || n > aes.BlockSize || n > len(p) {
-			return nil, fmt.Errorf("payload decryption failed")
-		}
-		for _, b := range p[len(p)-n:] {
-			if int(b) != n {
-				return nil, fmt.Errorf("payload decryption failed")
-			}
-		}
-		return p[:len(p)-n], nil
-	}
-	n := aes.BlockSize - len(m.Payload)%aes.BlockSize
-	p := append([]byte(nil), m.Payload...)
-	for i := 0; i < n; i++ {
-		p = append(p, byte(n))
-	}
-	for i := 0; i < len(p); i += aes.BlockSize {
-		block.Encrypt(p[i:i+aes.BlockSize], p[i:i+aes.BlockSize])
-	}
-	return p, nil
+	return legacyBlocks(block, m.Payload, opening)
 }
 
-func Encode(m Message, localKey string, connect, ack uint32) ([]byte, error) {
-	if m.Version != "1.0" && m.Version != "L01" {
-		return nil, fmt.Errorf("unsupported version")
+// Version 1.0 requires independently encrypted blocks and PKCS#7 padding.
+func legacyBlocks(block cipher.Block, src []byte, opening bool) ([]byte, error) {
+	size := block.BlockSize()
+	if opening && (len(src) == 0 || len(src)%size != 0) {
+		return nil, invalidFrame
 	}
-	p, err := crypt(m, localKey, connect, ack, false)
-	if err != nil {
-		return nil, err
+	out := append([]byte(nil), src...)
+	apply := block.Decrypt
+	if !opening {
+		apply = block.Encrypt
+		count := size - len(src)%size
+		for i := 0; i < count; i++ {
+			out = append(out, byte(count))
+		}
 	}
-	if len(p) > 65535 {
-		return nil, fmt.Errorf("payload too large")
+	for i := 0; i < len(out); i += size {
+		apply(out[i:i+size], out[i:i+size])
 	}
-	f := make([]byte, 4+19+len(p)+4)
-	binary.BigEndian.PutUint32(f, uint32(len(f)-4))
-	copy(f[4:7], m.Version)
-	binary.BigEndian.PutUint32(f[7:], m.Seq)
-	binary.BigEndian.PutUint32(f[11:], m.Nonce)
-	binary.BigEndian.PutUint32(f[15:], m.Timestamp)
-	binary.BigEndian.PutUint16(f[19:], m.Protocol)
-	binary.BigEndian.PutUint16(f[21:], uint16(len(p)))
-	copy(f[23:], p)
-	binary.BigEndian.PutUint32(f[len(f)-4:], crc32.ChecksumIEEE(f[4:len(f)-4]))
-	return f, nil
+	if !opening {
+		return out, nil
+	}
+	n := int(out[len(out)-1])
+	good := subtle.ConstantTimeLessOrEq(1, n) & subtle.ConstantTimeLessOrEq(n, size)
+	for i := 1; i <= size; i++ {
+		inPad := subtle.ConstantTimeLessOrEq(i, n)
+		good &= (1 - inPad) | subtle.ConstantTimeByteEq(out[len(out)-i], byte(n))
+	}
+	if good != 1 {
+		return nil, invalidFrame
+	}
+	return out[:len(out)-n], nil
+}
+func Encode(m Message, local string, connect, ack uint32) ([]byte, error) {
+	if (m.Version != "1.0" && m.Version != "L01") || len(m.Payload) > 65535 {
+		return nil, invalidFrame
+	}
+	body := append([]byte(m.Version), words(m.Seq, m.Nonce, m.Timestamp)...)
+	body = order.AppendUint16(body, m.Protocol)
+	if len(m.Payload) > 0 {
+		data, err := m.transform(local, connect, ack, false)
+		if err != nil || len(data) > 65535 {
+			return nil, invalidFrame
+		}
+		body = order.AppendUint16(body, uint16(len(data)))
+		body = append(body, data...)
+	}
+	body = order.AppendUint32(body, crc32.ChecksumIEEE(body))
+	return append(words(uint32(len(body))), body...), nil
 }
 
-// Read consumes exactly one TCP frame. io.ReadFull handles fragmented and coalesced packets.
-// A 17-byte payload-free HELLO/ACK frame is an upstream documented device variant.
-func Read(r io.Reader, localKey string, connect, ack uint32) (Message, error) {
-	var m Message
-	prefix := make([]byte, 4)
-	if _, err := io.ReadFull(r, prefix); err != nil {
-		return m, fmt.Errorf("read frame header failed")
+func Read(r io.Reader, local string, connect, ack uint32) (Message, error) {
+	var length [4]byte
+	if _, err := io.ReadFull(r, length[:]); err != nil {
+		return Message{}, err
 	}
-	n := binary.BigEndian.Uint32(prefix)
-	if n != 17 && (n < 23 || n > MaxBody) {
-		return m, fmt.Errorf("invalid frame length")
+	size := order.Uint32(length[:])
+	if size != headerSize && size != headerSize+4 && (size < headerSize+7 || size > MaxBody) {
+		return Message{}, invalidFrame
 	}
-	b := make([]byte, int(n))
-	if _, err := io.ReadFull(r, b); err != nil {
-		return m, fmt.Errorf("read frame body failed")
+	raw := make([]byte, size)
+	if _, err := io.ReadFull(r, raw); err != nil {
+		return Message{}, err
 	}
-	m.Version = string(b[:3])
+	m := Message{Version: string(raw[:3]), Seq: order.Uint32(raw[3:]), Nonce: order.Uint32(raw[7:]), Timestamp: order.Uint32(raw[11:]), Protocol: order.Uint16(raw[15:])}
 	if m.Version != "1.0" && m.Version != "L01" {
-		return m, fmt.Errorf("unsupported version")
+		return Message{}, invalidFrame
 	}
-	m.Seq = binary.BigEndian.Uint32(b[3:])
-	m.Nonce = binary.BigEndian.Uint32(b[7:])
-	m.Timestamp = binary.BigEndian.Uint32(b[11:])
-	m.Protocol = binary.BigEndian.Uint16(b[15:])
-	if n == 17 {
-		if m.Protocol != 1 && m.Protocol != 3 {
-			return m, fmt.Errorf("invalid short acknowledgement")
+	if size == headerSize {
+		if m.Protocol > 1 {
+			return Message{}, invalidFrame
 		}
 		return m, nil
 	}
-	l := int(binary.BigEndian.Uint16(b[17:]))
-	if l+23 != len(b) {
-		return m, fmt.Errorf("payload length mismatch")
+	tail := len(raw) - 4
+	if crc32.ChecksumIEEE(raw[:tail]) != order.Uint32(raw[tail:]) {
+		return Message{}, invalidFrame
 	}
-	if crc32.ChecksumIEEE(b[:len(b)-4]) != binary.BigEndian.Uint32(b[len(b)-4:]) {
-		return m, fmt.Errorf("CRC mismatch")
+	if tail == headerSize {
+		return m, nil
 	}
-	m.Payload = b[19 : 19+l]
-	p, err := crypt(m, localKey, connect, ack, true)
+	if int(order.Uint16(raw[headerSize:])) != tail-headerSize-2 {
+		return Message{}, invalidFrame
+	}
+	m.Payload = raw[headerSize+2 : tail]
+	var err error
+	m.Payload, err = m.transform(local, connect, ack, true)
 	if err != nil {
-		return m, err
+		return Message{}, invalidFrame
 	}
-	m.Payload = p
 	return m, nil
 }

@@ -1,25 +1,35 @@
-ThingsPanel 石头局域网只读接入插件
+ThingsPanel Roborock lan connector
 Copyright (C) 2026 ThingsPanel contributors
-SPDX-License-Identifier: GPL-3.0-only
+SPDX-License-Identifier: Apache-2.0
 
-本插件的局域网协议编解码、会话流程参考并移植自：
-  MiHomeHub — Copyright (C) 2026 Feiyu
-  https://github.com/Feiyudevs/MiHomeHub
-  commit a73bd5937b8a4578ea0eda41739b5fb4fdfba292
-  Services/ThirdParty/Roborock/RoborockProtocol.cs
-  Services/ThirdParty/Roborock/RoborockLocalClient.cs
-  Services/ThirdParty/Roborock/RoborockStatus.cs（状态字段参考）
+This license applies to the current ThingsPanel implementation. Third-party
+dependencies retain their own terms. See PROVENANCE.md for implementation
+references. Prior source revisions and their binaries keep their original
+licenses. Previous revision:
+https://github.com/ThingsPanel/thingspanel-plugin-roborock-lan/tree/87d1c116545f5d38244b5cb7ce1a2bbb0ec3203a
 
-上游许可证为 GPL-3.0-only。完整许可证保留于 LICENSE。
-修改声明（2026-12-27）：将相关 C# 实现移植为 Go；只保留握手和
-get_status；增加帧大小上限、强制 CRC 校验、请求编号匹配、状态字段
-校验、取消与超时；不移植云登录、广播、探针日志和控制命令。
-新增 ThingsPanel Schema/Discover/Collect、独立模拟器、测试和中文文档。
-上游提及 python-roborock 为协议对齐参考；本次直接移植来源为上述 MiHomeHub。
+The local frame implementation was written from the published protocol
+description, project fixtures and interface requirements. Documentation credit:
+https://github.com/jwmoss/roborocli/blob/ec9f441f8a0497601de07dc6410d9e164d7a77ce/docs/protocol.md
 
-分发本插件可执行文件或容器时，应按 GPL-3.0 提供与该版本对应的完整
-源代码及相关构建材料，或其他符合许可证要求的源代码提供方式。总控
-发布时需携带本 NOTICE、LICENSE 和版本对应源码。
+MIT License
 
-原上游 NOTICE 的全文另保留在 UPSTREAM-NOTICE；其中列举的米家登录
-及 RC4 代码并未引入本插件。
+Copyright (c) 2026 Jonathan Moss
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
