@@ -10,7 +10,7 @@
   "env": [
     "CONNECTOR_SERVICE_IDENTIFIER=roborock-lan",
     "CONNECTOR_INSTANCE_ID=roborock-lan-1",
-    "THINGSPANEL_BACKEND_URL=https://thingspanel.example",
+    "THINGSPANEL_BACKEND_URL=http://backend:9999",
     "TP_MQTT_BROKER=tcp://mosquitto:1883"
   ],
   "health": {
