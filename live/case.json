@@ -1,0 +1,14 @@
+{
+  "config": {
+    "source_id": "lab-roborock-lan",
+    "host": "sim-roborock-lan",
+    "port": 58867,
+    "device_id": "lab-vacuum",
+    "local_key": "0123456789abcdef",
+    "protocol_version": "1.0",
+    "timeout_ms": 2000
+  },
+  "remote_id": "lab-vacuum",
+  "expected": {"battery": 82, "state": 8, "error_code": 0, "clean_time": 1200, "clean_area": 24000000, "fan_power": 102, "in_cleaning": 0},
+  "boundary": "仅本目录独立 Go TCP 模拟器：0.0.0.0:58867，主机名 sim-roborock-lan，公开测试密钥，无真实设备或云端认证。实现 1.0/L01 握手、密文 get_status、CRC、分片响应；可用 -fault 注入错误。"
+}
