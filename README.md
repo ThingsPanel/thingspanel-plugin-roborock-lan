@@ -1,4 +1,6 @@
-# ThingsPanel 石头局域网只读插件
+# ThingsPanel 石头局域网插件
+
+[在 ThingsPanel 资源中心查看石头扫地机器人局域网的接入说明](https://r.thingspanel.cn/marketplace/plugins/device/roborock-lan)
 
 面向**已拥有设备授权和 localKey 的石头扫地机器人**，通过局域网 TCP
 58867 建立 1.0 或 L01 会话，发送 `get_status`，将实际响应作为 ThingsPanel
