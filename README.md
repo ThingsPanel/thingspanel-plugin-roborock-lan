@@ -3,7 +3,7 @@
 面向**已拥有设备授权和 localKey 的石头扫地机器人**，通过局域网 TCP
 58867 建立 1.0 或 L01 会话，发送 `get_status`，将实际响应作为 ThingsPanel
 遥测。一次接入点配置对应一台机器人；沿用现有 Go 运行时、自动绑定同步和 MQTT
-上报接口。无真机验证，当前验证边界见 [RESULT.md](RESULT.md)。
+上报接口。已使用[模拟用例](live/case.json)验证状态读取，尚未通过真实扫地机器人和平台设备详情的完整验收。
 
 不支持米家通用 miIO、洗地机 Dyad、云端状态兜底、登录取密钥、自动扫描、协议自动
 试探、控制和耗材查询。需要机器人本身开放局域网端口，网关能够到达机器人。
@@ -82,7 +82,7 @@ docker build -t thingspanel/roborock-lan-connector:local .
 `CONNECTOR_INSTANCE_ID`、`TP_PLUGIN_RUNTIME_TOKEN`、`THINGSPANEL_BACKEND_URL`、
 `TP_MQTT_BROKER` 等。生产平台地址使用有效证书的 HTTPS；本插件没有云 API、
 HTTP 端点覆盖或 TLS 跳过校验开关。局域网设备 TCP 加密遵循设备原有协议。
-镜像清单和示例目录项由总控统一打包、签名、发布；示例镜像摘要是占位值。
+示例目录项中的镜像摘要仅作占位，安装时请使用资源中心提供的版本。
 
 ## 独立模拟器
 
@@ -104,7 +104,7 @@ ROBOROCK_LIVE_SIM=1 GOMAXPROCS=2 go test -run TestStandaloneLiveCase -v .
 ```
 
 这条测试读取 case，只在进程内将主机改为 `127.0.0.1`，轮测 `1.0` 与 `L01`，
-不需要改系统 hosts。总控网络使用原始 `sim-roborock-lan`。
+不需要改系统 hosts。隔离测试网络使用 `sim-roborock-lan`。
 
 负例可重启模拟器并选择 `-fault bad-crc`、`bad-id`、`bad-status`、`error`、
 `timeout`。调用必须失败且不返回遥测。普通 `go test ./...` 已覆盖上述边界、
